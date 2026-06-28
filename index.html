@@ -41,6 +41,16 @@
           <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
             ※ 左右の外壁高さ HL・HR（底で揃え）と外壁2mm・中央分割の断面。「底板なし」のピースは底が開いた状態で表示されます。
           </p>
+
+          <div id="iceWrap" class="hidden">
+            <div class="text-[11px] font-semibold text-sky-700 mt-5 mb-1">中空アイストレー：下から見た図（左側専用）</div>
+            <div id="drawingIce" class="w-full aspect-[4/3] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden"></div>
+            <div class="text-[11px] font-semibold text-sky-700 mt-3 mb-1">中空アイストレー：断面（ITL側から見た図）</div>
+            <div id="drawingIceSide" class="w-full aspect-[7/3] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden"></div>
+            <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+              ※ つば（奥 ITB・手前 ITF・左 ITL）をクーラー段差に掛けて吊り、メッシュ底（格子ピッチ固定）で保冷剤を中空保持。幅は左トレーと同じ。外壁2mmは全周（奥・手前・左＋中央）にあり、つば（板厚1mm）は奥・手前・左の3辺のみ（中央側はつばなし）。ITD は「奥の外壁〜手前の外壁（外面間）」の距離で、つばは ITD の外側に付きます。つば外周は R1、本体角 ITR は外壁の外側のR（内側＝メッシュ basin は ITR−2mm）。下から見ると外壁とメッシュ底が見えるため、この図は底面（下から見た図）です。冷気は格子から下へ流れます。高さは ITH。
+            </p>
+          </div>
         </div>
       </section>
 
@@ -77,6 +87,24 @@
             <p class="text-[11px] text-slate-400 sm:col-span-2">「丸穴なし／内窓なし」「外壁のみ」を選ぶと、左は丸穴（X1/Y1）、右は内窓（W2〜Y2）の入力を使用しません。</p>
           </div>
           <p class="text-xs text-slate-400 mt-3">丸穴の直径は <span class="font-semibold">HD</span> で指定します。最小肉厚・クリアランスは <span id="minWallLabel" class="font-semibold"></span>mm で判定します。</p>
+        </div>
+
+        <!-- オプション：中空アイストレー -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="font-semibold text-slate-900">オプション：中空アイストレー</h2>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                保冷剤を水に触れさせず中空でキープし、急速な融解・氷水化を防ぎます。クーラー段差に「つば」を掛けて<span class="font-semibold">左側トレーの下</span>に吊り下げる部品です（右側は魚投入口のため非対応）。
+              </p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+              <input id="iceEnabled" type="checkbox" class="sr-only peer" />
+              <div class="w-11 h-6 bg-slate-300 rounded-full transition peer-checked:bg-sky-600 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+            </label>
+          </div>
+          <div id="iceFields" class="hidden mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3"></div>
+          <p id="iceNote" class="hidden text-[11px] text-slate-400 mt-3">幅は左側トレーと同じ。ITD は「奥の外壁〜手前の外壁（外面間）」の距離で、窄まり形状のため実測値を入力してください（つばは ITD の外側）。外壁2mmは全周（無いと傾けた際に保冷剤が落ちるため）。つば（板厚1mm）の下面は右側トレーのつば下面と一致（同じ段差に掛かるため）。つば外周Rは左トレーと同じ R1、下に入り込む本体角R（外壁の外側）は ITR（内側＝メッシュ basin は ITR−2mm）。格子ピッチは固定のため入力不要です。</p>
         </div>
 
         <!-- 注文コード -->
@@ -140,6 +168,7 @@
     const HOLE_D_DEFAULT = 10;  // 丸穴の直径の初期値（入力で変更可能）
     const MIN_WALL = 3;         // 最小肉厚・クリアランス(mm)。形状破綻を防ぐマージン
     const WALL = 2;             // トレー外壁の厚み(mm)。固定・表示のみ（カスタム不可）
+    const TSUBA = 1;            // アイストレーのつば（フランジ）板厚(mm)。固定・表示のみ
     // 2分割プリント用の分割ライン（表示のみ・フォーム項目なし）
     //   axis: "x"=縦に分割（縦線） / "y"=横に分割（横線）
     //   pos : null=中央 / 数値=端からの距離(mm)  ※位置はここで指定
@@ -165,6 +194,16 @@
     const WINDOW_FIELDS = ["w2", "d2", "r2", "x2", "y2"];
     // 丸穴に関する項目（左ピースに丸穴が無いとき無効化する）
     const HOLE_FIELDS = ["hd", "x1", "y1"];
+
+    // 中空アイストレー（任意追加）の入力項目。トグルON時のみ使用・出力する
+    const ICE_FIELDS = [
+      { id: "itd", key: "ITD", label: "ITD：奥行き（奥〜手前の外壁間・実測）",  def: 200 },
+      { id: "itl", key: "ITL", label: "ITL：つば幅（左）",   def: 12 },
+      { id: "itb", key: "ITB", label: "ITB：つば幅（奥）",   def: 12 },
+      { id: "itf", key: "ITF", label: "ITF：つば幅（手前）", def: 12 },
+      { id: "itr", key: "ITR", label: "ITR：本体の角R（外壁の外側）", def: 8 },
+      { id: "ith", key: "ITH", label: "ITH：アイストレー高さ", def: 40 },
+    ];
 
     // ===== ユーティリティ =====
     const fmt = (v) => {
@@ -250,6 +289,11 @@
     function readValues() {
       const v = {};
       for (const f of FIELDS) {
+        const raw = document.getElementById(f.id).value.trim();
+        v[f.id] = raw === "" ? NaN : Number(raw);
+      }
+      v.ice = document.getElementById("iceEnabled").checked ? 1 : 0; // 中空アイストレーの要/不要
+      for (const f of ICE_FIELDS) {
         const raw = document.getElementById(f.id).value.trim();
         v[f.id] = raw === "" ? NaN : Number(raw);
       }
@@ -360,6 +404,34 @@
             } else if (clearHW < MIN_WALL) {
               push("x1", `丸穴と内窓が近すぎます（${fmt(clearHW)}mm < ${MIN_WALL}mm）`);
             }
+          }
+        }
+      }
+
+      // 6) 中空アイストレー（任意）。トグルONのときのみ検証する
+      if (v.ice === 1) {
+        const w1v = Number.isFinite(w1) && w1 > 0 ? w1 : 0;
+        const sx = SPLIT.pos == null ? w1v / 2 : SPLIT.pos; // 左フットプリント幅
+        for (const f of ICE_FIELDS) {
+          const val = v[f.id];
+          if (!Number.isFinite(val)) push(f.id, "数値を入力してください");
+          else if (val <= 0) push(f.id, "0より大きい値を入力してください");
+        }
+        const { itl, itd, itr } = v;
+        // 左つば＋左外壁(2mm)＋中央外壁(2mm) が左ピース幅に収まること
+        if (Number.isFinite(itl) && itl > 0 && sx > 0 && itl + 2 * WALL + MIN_WALL > sx) {
+          push("itl", `左つばが大きすぎます（左ピース幅 ${fmt(sx)}mm に収まりません）`);
+        }
+        // ITD（奥外壁～手前外壁の外面間）に、外壁2枚の内側のメッシュ部が確保できること
+        if (Number.isFinite(itd) && itd > 0 && itd < 2 * WALL + MIN_WALL) {
+          push("itd", `奥行き ITD が小さすぎます（メッシュ部確保のため ${fmt(2 * WALL + MIN_WALL)}mm 以上）`);
+        }
+        // 本体（下に入り込む）角R＝外壁の外側R：本体外形の短辺の半分以下
+        if (Number.isFinite(itr) && itr > 0) {
+          const woW = sx - itl;                          // 外壁外形の幅
+          const woH = (Number.isFinite(itd) ? itd : 0);  // 外壁外形の奥行き（＝ITD）
+          if (woW > 0 && woH > 0 && itr > Math.min(woW, woH) / 2 + 1e-9) {
+            push("itr", `本体角R（外壁外側）が大きすぎます（本体外形 短辺の半分 ${fmt(Math.min(woW, woH) / 2)}mm 以下）`);
           }
         }
       }
@@ -573,6 +645,166 @@
       </svg>`;
     }
 
+    // ===== 中空アイストレー：下から見た図（底面・左側専用）=====
+    // メッシュ底・本体角R(ITR) は底面側の形状のため、平面図は底面（下から見た図）で表現する
+    function buildIceBottom(v, ok) {
+      const w1 = Number.isFinite(v.w1) && v.w1 > 0 ? v.w1 : 320;
+      const trayD = Number.isFinite(v.d1) && v.d1 > 0 ? v.d1 : 210;
+      const r1 = Number.isFinite(v.r1) && v.r1 > 0 ? Math.min(v.r1, Math.min(w1, trayD) / 2) : 0;
+      const LW = SPLIT.pos == null ? w1 / 2 : SPLIT.pos; // 左フットプリント幅（左トレーと同じ）
+      const ID = Number.isFinite(v.itd) && v.itd > 0 ? v.itd : 200; // ITD＝奥外壁～手前外壁（外面間）の距離
+      const itb = Number.isFinite(v.itb) && v.itb > 0 ? v.itb : 12;
+      const itf = Number.isFinite(v.itf) && v.itf > 0 ? v.itf : 12;
+      const itl = Number.isFinite(v.itl) && v.itl > 0 ? v.itl : 12;
+      const itr = Number.isFinite(v.itr) && v.itr > 0 ? v.itr : 0; // 本体（下に入り込む）角R
+      const FD = itb + ID + itf; // つば外周までの全奥行き（＝奥つば + ITD + 手前つば）
+      const PITCH = 12; // 表示用の固定格子ピッチ
+
+      const M = Math.max(LW, FD);
+      const padT = M * 0.18, padL = M * 0.18, padR = M * 0.20, padB = M * 0.20;
+      const sw = M / 320, fs = M / 22, A = M / 70;
+      const partStroke = ok ? "#0f172a" : "#dc2626";
+      const dim = "#475569";
+
+      const e = [];
+      const line = (x1, y1, x2, y2, opt = "") =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dim}" stroke-width="${sw}" ${opt}/>`;
+      const txt = (px, py, s, opt = "") =>
+        `<text x="${px}" y="${py}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" ` +
+        `style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600" ${opt}>${s}</text>`;
+      const dimH = (x1, x2, dy, featY, label) => {
+        e.push(line(x1, featY, x1, dy)); e.push(line(x2, featY, x2, dy));
+        e.push(line(x1, dy, x2, dy, `marker-start="url(#ari)" marker-end="url(#ari)"`));
+        e.push(txt((x1 + x2) / 2, dy - fs * 0.6, label));
+      };
+      const dimV = (y1, y2, dx, featX, label) => {
+        e.push(line(featX, y1, dx, y1)); e.push(line(featX, y2, dx, y2));
+        e.push(line(dx, y1, dx, y2, `marker-start="url(#ari)" marker-end="url(#ari)"`));
+        e.push(`<text x="${dx - fs * 0.6}" y="${(y1 + y2) / 2}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 ${dx - fs * 0.6} ${(y1 + y2) / 2})" style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600">${label}</text>`);
+      };
+
+      // 外形＝つば外周（左側=角丸 R1、中央側=開放で角立て）。薄青=つば(奥/手前/左の3辺)・濃青=2mm外壁(全周)・白=メッシュ
+      e.push(`<path d="${rrPath(0, 0, LW, FD, r1, 0, 0, r1)}" fill="#e0f2fe" stroke="${partStroke}" stroke-width="${sw * 1.6}"/>`);
+
+      // メッシュ basin（4辺とも 2mm外壁の内側）。つばは奥/手前/左のみ、中央側はつばなし
+      const bx0 = itl + WALL, by0 = itb + WALL, bx1 = LW - WALL, by1 = FD - itf - WALL;
+      const bw = bx1 - bx0, bh = by1 - by0;
+      if (bw > 0 && bh > 0) {
+        // ITR = 2mm外壁の「外側」角R（本体外形のR）。内側(basin)は ITR - 2mm
+        const woW = LW - itl, woH = (FD - itf) - itb;               // 外壁 外形の幅・奥行き
+        const rWall = Math.max(0, Math.min(itr, woW / 2, woH / 2)); // 外壁外側R（左側のみ）
+        const rr = Math.max(0, Math.min(rWall - WALL, bw / 2, bh / 2)); // basin（内側）R
+        // 2mm外壁（全周）。外側角Rは ITR
+        e.push(`<path d="${rrPath(itl, itb, woW, woH, rWall, 0, 0, rWall)}" fill="#a9c9e8" stroke="${partStroke}" stroke-width="${sw * 1.2}"/>`);
+        // メッシュ basin（白）。内側角Rは ITR - 2mm
+        const basinPath = rrPath(bx0, by0, bw, bh, rr, 0, 0, rr);
+        e.push(`<path d="${basinPath}" fill="#ffffff" stroke="${partStroke}" stroke-width="${sw * 1.2}"/>`);
+        const mesh = [];
+        for (let o = -bh; o <= bw; o += PITCH) {
+          mesh.push(`<line x1="${bx0 + o}" y1="${by0}" x2="${bx0 + o + bh}" y2="${by1}" stroke="#9aa7b8" stroke-width="${sw}"/>`);
+          mesh.push(`<line x1="${bx0 + o}" y1="${by0}" x2="${bx0 + o - bh}" y2="${by1}" stroke="#9aa7b8" stroke-width="${sw}"/>`);
+        }
+        e.push(`<clipPath id="iceBasin"><path d="${basinPath}"/></clipPath>`);
+        e.push(`<g clip-path="url(#iceBasin)">${mesh.join("")}</g>`);
+        e.push(txt((bx0 + bx1) / 2, (by0 + by1) / 2, "メッシュ底"));
+        // ITR リーダー（外壁の「外側」左下角）
+        if (rWall > 0) {
+          e.push(line(itl + rWall * 0.3, (FD - itf) - rWall * 0.3, itl + M * 0.07, (FD - itf) - M * 0.07));
+          e.push(txt(itl + M * 0.07 + fs * 1.4, (FD - itf) - M * 0.07, "ITR（外側）"));
+        }
+        // 2mm外壁 リーダー（左辺）
+        const wy = (itb + (FD - itf)) / 2;
+        e.push(line(itl + WALL / 2, wy, itl - M * 0.05, wy));
+        e.push(txt(itl - M * 0.05 - fs * 1.8, wy, "外壁 2mm"));
+      }
+
+      // 寸法
+      dimH(0, LW, -padT * 0.5, 0, "左幅");
+      dimV(0, itb, LW + padR * 0.5, LW, "ITB");          // 奥つば（右側）
+      dimV(itb, FD - itf, LW + padR * 0.5, LW, "ITD");   // 奥外壁～手前外壁（外面間・右側）
+      dimV(FD - itf, FD, LW + padR * 0.5, LW, "ITF");    // 手前つば（右側）
+      dimH(0, itl, FD + padB * 0.5, FD, "ITL");          // 左つば
+      // R1 リーダー（つば外周 左上角）
+      if (r1 > 0) {
+        e.push(line(r1 * 0.3, r1 * 0.3, M * 0.05, M * 0.05));
+        e.push(txt(M * 0.05 + fs * 1.0, M * 0.05, "R1"));
+      }
+      e.push(txt(LW + padR * 0.5, FD * 1.06, "中央側（つばなし・外壁あり）", `text-anchor="end"`));
+
+      const vb = `${-padL} ${-padT} ${LW + padL + padR} ${FD + padT + padB}`;
+      return `<svg viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="ari" markerUnits="userSpaceOnUse" markerWidth="${A}" markerHeight="${A}" refX="${A}" refY="${A / 2}" orient="auto-start-reverse">
+            <path d="M0,0 L${A},${A / 2} L0,${A} Z" fill="${dim}"/>
+          </marker>
+        </defs>
+        ${e.join("\n")}
+      </svg>`;
+    }
+
+    // ===== 中空アイストレー：断面（ITL側から見た図＝奥-手前方向の断面）=====
+    function buildIceSide(v, ok) {
+      const itb = Number.isFinite(v.itb) && v.itb > 0 ? v.itb : 12;
+      const itf = Number.isFinite(v.itf) && v.itf > 0 ? v.itf : 12;
+      const id = Number.isFinite(v.itd) && v.itd > 0 ? v.itd : 200; // ITD＝奥外壁～手前外壁（外面間）
+      const ith = Number.isFinite(v.ith) && v.ith > 0 ? v.ith : 40;
+      const FD = itb + id + itf; // つば込みの全奥行き
+
+      const S = FD;
+      const fs = S / 22, sw = S / 320, A = S / 64;
+      const padL = fs * 2.6, padR = fs * 3.4, padT = fs * 3.0, padB = fs * 3.4;
+      const partStroke = ok ? "#0f172a" : "#dc2626";
+      const dim = "#475569";
+
+      const e = [];
+      const line = (x1, y1, x2, y2, opt = "") =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dim}" stroke-width="${sw}" ${opt}/>`;
+      const txt = (px, py, s, opt = "") =>
+        `<text x="${px}" y="${py}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" ` +
+        `style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600" ${opt}>${s}</text>`;
+      const dimH = (x1, x2, dy, featY, label) => {
+        e.push(line(x1, featY, x1, dy)); e.push(line(x2, featY, x2, dy));
+        e.push(line(x1, dy, x2, dy, `marker-start="url(#aric)" marker-end="url(#aric)"`));
+        e.push(txt((x1 + x2) / 2, dy - fs * 0.6, label));
+      };
+      const tsubaFill = `fill="#e0f2fe" stroke="${partStroke}" stroke-width="${sw}"`; // つば（薄色）
+      const wallFill = `fill="#a9c9e8" stroke="${partStroke}" stroke-width="${sw}"`;  // 外壁（濃色）
+
+      // 奥(左)：外壁(2mm)＋つば(1mm) / 手前(右)：外壁(2mm)＋つば(1mm)。中はメッシュ底（左外壁は奥側で背面のため非表示）
+      e.push(`<rect x="${itb}" y="0" width="${WALL}" height="${ith}" ${wallFill}/>`);                  // 奥 外壁 2mm
+      e.push(`<rect x="${FD - itf - WALL}" y="0" width="${WALL}" height="${ith}" ${wallFill}/>`);       // 手前 外壁 2mm
+      e.push(`<rect x="0" y="0" width="${itb}" height="${TSUBA}" ${tsubaFill}/>`);                       // 奥 つば 1mm
+      e.push(`<rect x="${FD - itf}" y="0" width="${itf}" height="${TSUBA}" ${tsubaFill}/>`);             // 手前 つば 1mm
+      e.push(`<line x1="${itb + WALL}" y1="${ith - WALL / 2}" x2="${FD - itf - WALL}" y2="${ith - WALL / 2}" stroke="${partStroke}" stroke-width="${sw}" stroke-dasharray="${S * 0.012} ${S * 0.008}"/>`);
+      e.push(txt(FD / 2, ith - WALL - fs * 0.7, "メッシュ底"));
+
+      // つば1mm 引出し（奥つば、上方向）
+      e.push(line(itb / 2, 0, itb / 2, -fs * 1.5));
+      e.push(txt(itb / 2, -fs * 2.0, "つば1mm"));
+
+      // 高さ ITH（右・手前つばの外側）
+      const hx = FD + padR * 0.55;
+      e.push(line(FD, 0, hx, 0)); e.push(line(FD, ith, hx, ith));
+      e.push(line(hx - fs * 0.1, 0, hx - fs * 0.1, ith, `marker-start="url(#aric)" marker-end="url(#aric)"`));
+      e.push(`<text x="${hx - fs * 0.7}" y="${ith / 2}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 ${hx - fs * 0.7} ${ith / 2})" style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600">ITH</text>`);
+
+      // 奥行き寸法チェーン（下）：ITB | ITD | ITF
+      const dy = ith + padB * 0.62;
+      dimH(0, itb, dy, ith, "ITB（奥）");
+      dimH(itb, FD - itf, dy, ith, "ITD");
+      dimH(FD - itf, FD, dy, ith, "ITF（手前）");
+
+      const vb = `${-padL} ${-padT} ${FD + padL + padR} ${ith + padT + padB}`;
+      return `<svg viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="aric" markerUnits="userSpaceOnUse" markerWidth="${A}" markerHeight="${A}" refX="${A}" refY="${A / 2}" orient="auto-start-reverse">
+            <path d="M0,0 L${A},${A / 2} L0,${A} Z" fill="${dim}"/>
+          </marker>
+        </defs>
+        ${e.join("\n")}
+      </svg>`;
+    }
+
     // ===== 出力フォーマット =====
     // 区切り記号(/ :)と衝突しないようタイトルは全角化＆改行除去
     function sanitizeTitle(s) {
@@ -592,12 +824,18 @@
       for (const f of activeFields(v)) parts.push(`${f.key}:${fmt(v[f.id])}`);
       parts.push(`LB:${v.lb === 0 ? 0 : 1}`);
       parts.push(`RB:${v.rb === 0 ? 0 : 1}`);
+      if (v.ice === 1) {
+        parts.push("ICE:1");
+        for (const f of ICE_FIELDS) parts.push(`${f.key}:${fmt(v[f.id])}`);
+      }
       return parts.join(" / ");
     }
     function makeScad(v) {
       const parts = activeFields(v).map((f) => `${f.key.toLowerCase()}=${fmt(v[f.id])};`);
       parts.push(`lb=${v.lb === 0 ? 0 : 1};`);
       parts.push(`rb=${v.rb === 0 ? 0 : 1};`);
+      parts.push(`ice=${v.ice === 1 ? 1 : 0};`);
+      if (v.ice === 1) for (const f of ICE_FIELDS) parts.push(`${f.key.toLowerCase()}=${fmt(v[f.id])};`);
       const t = sanitizeTitle(v.title);
       return (t ? `// ${t}\n` : "") + parts.join(" ");
     }
@@ -619,8 +857,15 @@
         $("wrap_" + id).classList.toggle("opacity-40", v.rw !== 1);
       }
 
-      // インラインエラー表示（機種名＋各寸法）
-      const errFields = [{ id: "title", key: "機種名" }, ...FIELDS];
+      // 中空アイストレー：トグルに応じて入力欄・プレビューの表示/無効を切替
+      const iceOn = v.ice === 1;
+      $("iceFields").classList.toggle("hidden", !iceOn);
+      $("iceNote").classList.toggle("hidden", !iceOn);
+      $("iceWrap").classList.toggle("hidden", !iceOn);
+      for (const f of ICE_FIELDS) $(f.id).disabled = !iceOn;
+
+      // インラインエラー表示（機種名＋各寸法＋アイストレー）
+      const errFields = [{ id: "title", key: "機種名" }, ...FIELDS, ...ICE_FIELDS];
       for (const f of errFields) {
         const wrap = $("wrap_" + f.id);
         const errEl = $("err_" + f.id);
@@ -669,6 +914,10 @@
       // 図面
       $("drawing").innerHTML = buildDrawing(v, res.ok);
       $("drawingSide").innerHTML = buildSideView(v, res.ok);
+      if (iceOn) {
+        $("drawingIce").innerHTML = buildIceBottom(v, res.ok);
+        $("drawingIceSide").innerHTML = buildIceSide(v, res.ok);
+      }
       const ss = $("shapeStatus");
       if (res.ok) {
         ss.textContent = "OK";
@@ -699,6 +948,11 @@
       $("lb").value = !leftBottom ? "nobottom" : (leftHole ? "full" : "nohole");
       $("rb").value = !rightBottom ? "nobottom" : (rightWindow ? "full" : "nowindow");
 
+      // 中空アイストレーの有無（ICE:1）。旧コードに無ければ「不要」とみなす（後方互換）
+      const icem = rawNum.match(/ICE\s*[:=]?\s*([01])/i);
+      const iceOn = icem ? icem[1] === "1" : false;
+      $("iceEnabled").checked = iceOn;
+
       let found = 0;
       const missing = [];
       for (const f of FIELDS) {
@@ -709,6 +963,14 @@
         const m = rawNum.match(re);
         if (m) { $(f.id).value = m[1]; found++; }
         else missing.push(f.key);
+      }
+      if (iceOn) {
+        for (const f of ICE_FIELDS) {
+          const re = new RegExp(f.key + "\\s*[:=]?\\s*(-?\\d+(?:\\.\\d+)?)", "i");
+          const m = rawNum.match(re);
+          if (m) { $(f.id).value = m[1]; found++; }
+          else missing.push(f.key);
+        }
       }
       updateAll();
       const v = readValues();
@@ -762,12 +1024,25 @@
           <p id="err_${f.id}" class="hidden text-xs text-red-600 mt-1"></p>
         </div>`).join("");
 
+      const iceWrap = $("iceFields");
+      iceWrap.innerHTML = ICE_FIELDS.map((f) => `
+        <div id="wrap_${f.id}">
+          <label for="${f.id}" class="block text-sm font-medium text-slate-700 mb-1">${f.label} <span class="text-slate-400 text-xs">(mm)</span></label>
+          <input id="${f.id}" type="number" inputmode="decimal" step="0.5" min="0" value="${f.def}"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <p id="err_${f.id}" class="hidden text-xs text-red-600 mt-1"></p>
+        </div>`).join("");
+
       for (const f of FIELDS) {
+        $(f.id).addEventListener("input", updateAll);
+      }
+      for (const f of ICE_FIELDS) {
         $(f.id).addEventListener("input", updateAll);
       }
       $("title").addEventListener("input", updateAll);
       $("lb").addEventListener("change", updateAll);
       $("rb").addEventListener("change", updateAll);
+      $("iceEnabled").addEventListener("change", updateAll);
       $("copyCode").addEventListener("click", () => copyText($("orderCode").value, $("copyCode"), "コピーしました！"));
       $("copyScad").addEventListener("click", () => copyText($("scadCode").value, $("copyScad"), "コピーしました！"));
       $("decodeBtn").addEventListener("click", decode);
