@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>特注インナートレー 寸法バリデーション＆注文コード生成</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* スマホでの数値入力スピナーを邪魔にしない最低限の調整 */
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button { margin-left: 4px; }
+    .field-error input { border-color: #ef4444 !important; background-color: #fef2f2; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-6 sm:py-8">
+
+    <header class="mb-6">
+      <h1 class="text-xl sm:text-2xl font-bold text-slate-900">特注インナートレー 寸法入力フォーム</h1>
+      <p class="text-sm text-slate-500 mt-1">
+        図面を見ながら各寸法（mm）を入力してください。エラーがなくなると、フリマのコメント欄に貼り付ける「注文コード」が自動生成されます。
+      </p>
+    </header>
+
+    <div class="grid lg:grid-cols-2 gap-6 items-start">
+
+      <!-- 左：図面（ライブプレビュー） -->
+      <section class="lg:sticky lg:top-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-semibold text-slate-900">図面プレビュー</h2>
+            <span id="shapeStatus" class="text-xs font-semibold px-2 py-1 rounded-full bg-slate-100 text-slate-500">—</span>
+          </div>
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">上から見た図</div>
+          <div id="drawing" class="w-full aspect-[4/3] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden"></div>
+          <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+            ※ 丸穴は (X1,Y1) 中心・直径 HD。内窓は「右マージン X2・上マージン Y2」で配置。入力値に合わせて図はリアルタイムで拡大縮小します。
+          </p>
+          <div class="text-[11px] font-semibold text-slate-500 mt-4 mb-1">横から見た図（X2側から見た断面・高さ H）</div>
+          <div id="drawingSide" class="w-full aspect-[7/2] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden"></div>
+          <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+            ※ 左右の外壁高さ HL・HR（底で揃え）と外壁2mm・中央分割の断面。「底板なし」のピースは底が開いた状態で表示されます。
+          </p>
+        </div>
+      </section>
+
+      <!-- 右：入力・出力 -->
+      <section class="space-y-6">
+
+        <!-- 入力フォーム -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+          <h2 class="font-semibold text-slate-900 mb-3">寸法の入力</h2>
+          <div id="wrap_title" class="mb-4">
+            <label for="title" class="block text-sm font-medium text-slate-700 mb-1">機種名・タイトル</label>
+            <input id="title" type="text" maxlength="60" placeholder="例) クールラインα III 1000X"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            <p id="err_title" class="hidden text-xs text-red-600 mt-1"></p>
+          </div>
+          <div id="form" class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3"></div>
+          <div class="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+            <div>
+              <label for="lb" class="block text-sm font-medium text-slate-700 mb-1">左ピースの形状</label>
+              <select id="lb" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                <option value="full">底板あり・丸穴あり</option>
+                <option value="nohole">底板あり・丸穴なし</option>
+                <option value="nobottom">外壁のみ（底板なし・開口）</option>
+              </select>
+            </div>
+            <div>
+              <label for="rb" class="block text-sm font-medium text-slate-700 mb-1">右ピースの形状</label>
+              <select id="rb" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                <option value="full">底板あり・内窓あり</option>
+                <option value="nowindow">底板あり・内窓なし</option>
+                <option value="nobottom">外壁のみ（底板なし・開口）</option>
+              </select>
+            </div>
+            <p class="text-[11px] text-slate-400 sm:col-span-2">「丸穴なし／内窓なし」「外壁のみ」を選ぶと、左は丸穴（X1/Y1）、右は内窓（W2〜Y2）の入力を使用しません。</p>
+          </div>
+          <p class="text-xs text-slate-400 mt-3">丸穴の直径は <span class="font-semibold">HD</span> で指定します。最小肉厚・クリアランスは <span id="minWallLabel" class="font-semibold"></span>mm で判定します。</p>
+        </div>
+
+        <!-- 注文コード -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-semibold text-slate-900">注文コード</h2>
+            <span id="codeBadge" class="text-xs font-semibold px-2 py-1 rounded-full">—</span>
+          </div>
+          <ul id="errorList" class="hidden mb-3 space-y-1 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-3"></ul>
+          <textarea id="orderCode" readonly rows="2"
+            class="w-full font-mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 resize-none text-slate-700"
+            placeholder="入力エラーが解消されると、ここに注文コードが表示されます。"></textarea>
+          <div class="mt-3 flex gap-2">
+            <button id="copyCode" type="button"
+              class="flex-1 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg px-4 py-2.5 transition">
+              注文コードをコピー
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-2">この文字列をフリマアプリのコメント欄にそのまま貼り付けてください。</p>
+        </div>
+
+        <!-- 注文コードの読み込み（デコード） -->
+        <details class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+          <summary class="font-semibold text-slate-900 cursor-pointer select-none">注文コードを読み込む（数値に復元）</summary>
+          <div class="mt-4 space-y-3">
+            <p class="text-xs text-slate-500">コメント欄からコピーした注文コードを貼り付けて「読み込み」を押すと、各入力欄に値が反映され、OpenSCAD 用テキストを出力します。</p>
+            <textarea id="decodeInput" rows="2"
+              class="w-full font-mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 resize-none focus:outline-none focus:ring-2 focus:ring-sky-500"
+              placeholder="例) 機種:クールラインα III 1000X / W1:320 / D1:210 / R1:15 / HL:17 / HR:18 / HD:10 / X1:30 / Y1:40 / W2:100 / D2:150 / R2:10 / X2:25 / Y2:34.5 / LB:1 / RB:1"></textarea>
+            <button id="decodeBtn" type="button"
+              class="bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm rounded-lg px-4 py-2.5 transition">
+              読み込み
+            </button>
+            <p id="decodeMsg" class="text-xs"></p>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">OpenSCAD 用テキスト</label>
+              <textarea id="scadCode" readonly rows="2"
+                class="w-full font-mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 resize-none text-slate-700"
+                placeholder="読み込み後、ここに変数定義が表示されます。"></textarea>
+              <button id="copyScad" type="button"
+                class="mt-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-sm rounded-lg px-4 py-2 transition">
+                OpenSCADテキストをコピー
+              </button>
+            </div>
+          </div>
+        </details>
+
+      </section>
+    </div>
+
+    <footer class="mt-8 text-center text-[11px] text-slate-400">
+      サーバー不要・データは外部送信されません。すべてブラウザ内（JavaScript）で処理されます。
+    </footer>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    // ===== 定数 =====
+    const HOLE_D_DEFAULT = 10;  // 丸穴の直径の初期値（入力で変更可能）
+    const MIN_WALL = 3;         // 最小肉厚・クリアランス(mm)。形状破綻を防ぐマージン
+    const WALL = 2;             // トレー外壁の厚み(mm)。固定・表示のみ（カスタム不可）
+    // 2分割プリント用の分割ライン（表示のみ・フォーム項目なし）
+    //   axis: "x"=縦に分割（縦線） / "y"=横に分割（横線）
+    //   pos : null=中央 / 数値=端からの距離(mm)  ※位置はここで指定
+    const SPLIT = { axis: "x", pos: null };
+
+    // 入力フィールド定義（順序＝出力順）
+    const FIELDS = [
+      { id: "w1", key: "W1", label: "W1：全体の横幅",        def: 320 },
+      { id: "d1", key: "D1", label: "D1：全体の縦幅",        def: 210 },
+      { id: "r1", key: "R1", label: "R1：四隅の外角R",       def: 15  },
+      { id: "hl", key: "HL", label: "HL：左ピースの外壁高さ", def: 17  },
+      { id: "hr", key: "HR", label: "HR：右ピースの外壁高さ", def: 18  },
+      { id: "hd", key: "HD", label: "HD：丸穴の直径 Φ",      def: 10  },
+      { id: "x1", key: "X1", label: "X1：丸穴 中心（左端から）", def: 30  },
+      { id: "y1", key: "Y1", label: "Y1：丸穴 中心（上端から）", def: 40  },
+      { id: "w2", key: "W2", label: "W2：内窓の横幅",          def: 100 },
+      { id: "d2", key: "D2", label: "D2：内窓の縦幅",          def: 150 },
+      { id: "r2", key: "R2", label: "R2：内窓の内角R",         def: 10  },
+      { id: "x2", key: "X2", label: "X2：内窓の右端→本体右端", def: 25 },
+      { id: "y2", key: "Y2", label: "Y2：本体上端→内窓の上端", def: 34.5 },
+    ];
+    // 内窓に関する項目（右ピース＝外壁のみ のとき無効化する）
+    const WINDOW_FIELDS = ["w2", "d2", "r2", "x2", "y2"];
+    // 丸穴に関する項目（左ピースに丸穴が無いとき無効化する）
+    const HOLE_FIELDS = ["hd", "x1", "y1"];
+
+    // ===== ユーティリティ =====
+    const fmt = (v) => {
+      const n = Math.round(v * 100) / 100;
+      return Number.isInteger(n) ? String(n) : String(n);
+    };
+
+    // 角丸長方形の符号付き距離（中心原点・半幅 hx,hy・角R r）。内側が負。
+    function sdRoundRect(px, py, hx, hy, r) {
+      r = Math.min(r, hx, hy);
+      const qx = Math.abs(px) - (hx - r);
+      const qy = Math.abs(py) - (hy - r);
+      const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
+      const inside = Math.min(Math.max(qx, qy), 0);
+      return outside + inside - r;
+    }
+
+    // 角丸長方形の輪郭点を生成
+    function roundRectBoundary(cx, cy, hx, hy, r) {
+      r = Math.max(0, Math.min(r, hx, hy));
+      const pts = [];
+      const ix = hx - r, iy = hy - r;
+      const E = 18, A = 10;
+      const lerp = (a, b, t) => a + (b - a) * t;
+      // 上辺・下辺
+      for (let i = 0; i <= E; i++) {
+        const t = i / E;
+        pts.push([cx + lerp(-ix, ix, t), cy - hy]);
+        pts.push([cx + lerp(-ix, ix, t), cy + hy]);
+      }
+      // 左辺・右辺
+      for (let i = 0; i <= E; i++) {
+        const t = i / E;
+        pts.push([cx - hx, cy + lerp(-iy, iy, t)]);
+        pts.push([cx + hx, cy + lerp(-iy, iy, t)]);
+      }
+      // 4隅の円弧
+      const corners = [
+        [cx - ix, cy - iy, Math.PI, 1.5 * Math.PI],
+        [cx + ix, cy - iy, 1.5 * Math.PI, 2 * Math.PI],
+        [cx + ix, cy + iy, 0, 0.5 * Math.PI],
+        [cx - ix, cy + iy, 0.5 * Math.PI, Math.PI],
+      ];
+      if (r > 0) {
+        for (const [ccx, ccy, a0, a1] of corners) {
+          for (let i = 0; i <= A; i++) {
+            const a = lerp(a0, a1, i / A);
+            pts.push([ccx + r * Math.cos(a), ccy + r * Math.sin(a)]);
+          }
+        }
+      }
+      return pts;
+    }
+
+    function circleBoundary(cx, cy, r, n = 48) {
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      return pts;
+    }
+
+    // 角ごとに丸み半径を変えられる角丸長方形のSVGパス（切断面側は角を立てる用）
+    function rrPath(x, y, w, h, rtl, rtr, rbr, rbl) {
+      const cl = (v) => Math.max(0, Math.min(v, w / 2, h / 2));
+      rtl = cl(rtl); rtr = cl(rtr); rbr = cl(rbr); rbl = cl(rbl);
+      return [
+        `M${x + rtl},${y}`,
+        `H${x + w - rtr}`,
+        rtr ? `A${rtr},${rtr} 0 0 1 ${x + w},${y + rtr}` : `L${x + w},${y}`,
+        `V${y + h - rbr}`,
+        rbr ? `A${rbr},${rbr} 0 0 1 ${x + w - rbr},${y + h}` : `L${x + w},${y + h}`,
+        `H${x + rbl}`,
+        rbl ? `A${rbl},${rbl} 0 0 1 ${x},${y + h - rbl}` : `L${x},${y + h}`,
+        `V${y + rtl}`,
+        rtl ? `A${rtl},${rtl} 0 0 1 ${x + rtl},${y}` : `L${x},${y}`,
+        "Z",
+      ].join(" ");
+    }
+
+    // ===== 入力の読み取り =====
+    function readValues() {
+      const v = {};
+      for (const f of FIELDS) {
+        const raw = document.getElementById(f.id).value.trim();
+        v[f.id] = raw === "" ? NaN : Number(raw);
+      }
+      v.title = document.getElementById("title").value.trim();
+      const lv = document.getElementById("lb").value; // full | nohole | nobottom
+      const rv = document.getElementById("rb").value; // full | nowindow | nobottom
+      v.lb = lv === "nobottom" ? 0 : 1;  // 左ピース 底板の有無
+      v.lh = lv === "full" ? 1 : 0;      // 左ピース 丸穴の有無
+      v.rb = rv === "nobottom" ? 0 : 1;  // 右ピース 底板の有無
+      v.rw = rv === "full" ? 1 : 0;      // 右ピース 内窓の有無
+      return v;
+    }
+
+    // ===== バリデーション =====
+    function validate(v) {
+      const errors = {};       // field id -> [msg]
+      const push = (id, msg) => { (errors[id] = errors[id] || []).push(msg); };
+      // 0) 機種名（必須）
+      if (!v.title || v.title.trim() === "") push("title", "入力してください（必須）");
+
+      const hasHole = v.lh === 1;            // 左ピースに丸穴がある
+      const hasWindow = v.rw === 1;          // 右ピースに内窓がある
+      const skip = (id) =>
+        (!hasWindow && WINDOW_FIELDS.includes(id)) || (!hasHole && HOLE_FIELDS.includes(id));
+
+      // 1) すべて正の数値（底板なしの側は該当項目をスキップ）
+      let basicOk = true;
+      for (const f of FIELDS) {
+        if (skip(f.id)) continue;
+        const val = v[f.id];
+        if (!Number.isFinite(val)) { push(f.id, "数値を入力してください"); basicOk = false; }
+        else if (val <= 0) { push(f.id, "0より大きい値を入力してください"); basicOk = false; }
+      }
+
+      const { w1, d1, r1, hd, x1, y1, w2, d2, r2, x2, y2 } = v;
+      const holeR = Number.isFinite(hd) && hd > 0 ? hd / 2 : HOLE_D_DEFAULT / 2;
+
+      // 2) 外角R
+      if (Number.isFinite(w1) && Number.isFinite(d1) && Number.isFinite(r1) && r1 > 0) {
+        if (r1 > Math.min(w1, d1) / 2 + 1e-9) {
+          push("r1", `外角Rが大きすぎます（短辺の半分 ${fmt(Math.min(w1, d1) / 2)}mm 以下）`);
+        }
+      }
+      if (hasWindow) {
+        // 3) 内角R
+        if (Number.isFinite(w2) && Number.isFinite(d2) && Number.isFinite(r2) && r2 > 0) {
+          if (r2 > Math.min(w2, d2) / 2 + 1e-9) {
+            push("r2", `内角Rが大きすぎます（内窓短辺の半分 ${fmt(Math.min(w2, d2) / 2)}mm 以下）`);
+          }
+        }
+        // 4) サイズ大小関係
+        if (Number.isFinite(w1) && Number.isFinite(w2) && w2 >= w1) push("w2", "W2 は W1 より小さくしてください");
+        if (Number.isFinite(d1) && Number.isFinite(d2) && d2 >= d1) push("d2", "D2 は D1 より小さくしてください");
+      }
+
+      // 5) 幾何チェック（基本値が揃っていて、R条件も満たす場合のみ）
+      const geomReady =
+        basicOk &&
+        r1 <= Math.min(w1, d1) / 2 + 1e-9 &&
+        (!hasWindow || (r2 <= Math.min(w2, d2) / 2 + 1e-9 && w2 < w1 && d2 < d1));
+
+      let diag = null;
+      if (geomReady) {
+        const ocx = w1 / 2, ocy = d1 / 2;     // 外枠中心
+        const sdOuter = (px, py) => sdRoundRect(px - ocx, py - ocy, w1 / 2, d1 / 2, r1);
+        diag = {};
+
+        let clearHO = Infinity;
+        if (hasHole) {
+          // 丸穴 vs 外枠
+          for (const [px, py] of circleBoundary(x1, y1, holeR)) {
+            clearHO = Math.min(clearHO, -sdOuter(px, py));
+          }
+          if (clearHO <= 0) {
+            push("x1", "丸穴が外枠からはみ出しています");
+          } else if (clearHO < MIN_WALL) {
+            push("x1", `丸穴と外枠の肉厚が薄すぎます（${fmt(clearHO)}mm < ${MIN_WALL}mm）`);
+          }
+          diag.clearHO = clearHO;
+        }
+
+        if (hasWindow) {
+          // 内窓中心：X2=内窓右端→本体右端のマージン、Y2=本体上端→内窓上端のマージン
+          const wcx = w1 - x2 - w2 / 2;
+          const wcy = y2 + d2 / 2;
+          const sdWindow = (px, py) => sdRoundRect(px - wcx, py - wcy, w2 / 2, d2 / 2, r2);
+
+          let clearWO = Infinity;
+          for (const [px, py] of roundRectBoundary(wcx, wcy, w2 / 2, d2 / 2, r2)) {
+            clearWO = Math.min(clearWO, -sdOuter(px, py));
+          }
+          diag.clearWO = clearWO;
+          if (clearWO <= 0) {
+            push("x2", "内窓が外枠からはみ出しています（位置/サイズを調整）");
+          } else if (clearWO < MIN_WALL) {
+            push("x2", `内窓と外枠の肉厚が薄すぎます（${fmt(clearWO)}mm < ${MIN_WALL}mm）`);
+          }
+
+          // 丸穴 vs 内窓（両方が存在する場合のみ）
+          if (hasHole) {
+            let clearHW = Infinity;
+            for (const [px, py] of circleBoundary(x1, y1, holeR)) {
+              clearHW = Math.min(clearHW, sdWindow(px, py));
+            }
+            diag.clearHW = clearHW;
+            if (clearHW <= 0) {
+              push("x1", "丸穴が内窓と重なっています");
+            } else if (clearHW < MIN_WALL) {
+              push("x1", `丸穴と内窓が近すぎます（${fmt(clearHW)}mm < ${MIN_WALL}mm）`);
+            }
+          }
+        }
+      }
+
+      const ok = Object.keys(errors).length === 0;
+      return { ok, errors, diag };
+    }
+
+    // ===== SVG 図面生成 =====
+    function buildDrawing(v, ok) {
+      const w1 = Number.isFinite(v.w1) && v.w1 > 0 ? v.w1 : 320;
+      const d1 = Number.isFinite(v.d1) && v.d1 > 0 ? v.d1 : 210;
+      const r1 = Number.isFinite(v.r1) && v.r1 > 0 ? Math.min(v.r1, Math.min(w1, d1) / 2) : 0;
+      const x1 = Number.isFinite(v.x1) ? v.x1 : w1 * 0.15;
+      const y1 = Number.isFinite(v.y1) ? v.y1 : d1 * 0.2;
+      const hd = Number.isFinite(v.hd) && v.hd > 0 ? v.hd : HOLE_D_DEFAULT;
+      const holeR = hd / 2;
+      const w2 = Number.isFinite(v.w2) && v.w2 > 0 ? v.w2 : w1 * 0.3;
+      const d2 = Number.isFinite(v.d2) && v.d2 > 0 ? v.d2 : d1 * 0.5;
+      const r2 = Number.isFinite(v.r2) && v.r2 > 0 ? Math.min(v.r2, Math.min(w2, d2) / 2) : 0;
+      const x2 = Number.isFinite(v.x2) ? v.x2 : 25;
+      const y2 = Number.isFinite(v.y2) ? v.y2 : 34.5;
+      const lb = v.lb !== 0;   // 左/上ピース 底板あり?
+      const rb = v.rb !== 0;   // 右/下ピース 底板あり?
+      const lh = v.lh === 1;   // 左ピース 丸穴あり?
+      const rw = v.rw === 1;   // 右ピース 内窓あり?
+
+      const M = Math.max(w1, d1);
+      const padT = M * 0.16, padL = M * 0.16, padR = M * 0.18, padB = M * 0.20;
+      const sw = M / 320;                 // 線幅
+      const fs = M / 24;                  // 文字サイズ
+      const A = M / 70;                   // 矢印サイズ
+      const partStroke = ok ? "#0f172a" : "#dc2626";
+      const dim = "#475569";
+
+      const wcx = w1 - x2 - w2 / 2, wcy = y2 + d2 / 2; // 内窓中心（X2=右マージン, Y2=上マージン）
+      const wx0 = wcx - w2 / 2, wy0 = wcy - d2 / 2;     // 内窓 左上
+
+      const e = []; // SVG要素配列
+      const line = (x1, y1, x2, y2, opt = "") =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dim}" stroke-width="${sw}" ${opt}/>`;
+      const txt = (px, py, s, opt = "") =>
+        `<text x="${px}" y="${py}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" ` +
+        `style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600" ${opt}>${s}</text>`;
+
+      // 寸法線（両端矢印）
+      const dimH = (x1, x2, dy, featY, label) => {
+        e.push(line(x1, featY, x1, dy));
+        e.push(line(x2, featY, x2, dy));
+        e.push(line(x1, dy, x2, dy, `marker-start="url(#ar)" marker-end="url(#ar)"`));
+        e.push(txt((x1 + x2) / 2, dy - fs * 0.6, label));
+      };
+      const dimV = (y1, y2, dx, featX, label) => {
+        e.push(line(featX, y1, dx, y1));
+        e.push(line(featX, y2, dx, y2));
+        e.push(line(dx, y1, dx, y2, `marker-start="url(#ar)" marker-end="url(#ar)"`));
+        e.push(`<text x="${dx - fs * 0.6}" y="${(y1 + y2) / 2}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 ${dx - fs * 0.6} ${(y1 + y2) / 2})" style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600">${label}</text>`);
+      };
+
+      // --- 形状 ---
+      e.push(`<rect x="0" y="0" width="${w1}" height="${d1}" rx="${r1}" ry="${r1}" fill="#e0f2fe" stroke="${partStroke}" stroke-width="${sw * 1.6}"/>`);
+
+      // 中央で2分割。各ピースの内側に外壁 WALL=2mm（合わせ目にも壁あり）。固定・表示のみ
+      // 第2ピース（縦割り=右 / 横割り=下）は rb=false のとき「底板なし（開口）」
+      const ir = Math.max(0, r1 - WALL);            // 外側角の内壁R
+      const openFillL = lb ? "none" : "#f8fafc";    // 第1ピース（左/上）の底板なし＝背景グレー
+      const openFillR = rb ? "none" : "#f8fafc";    // 第2ピース（右/下）の底板なし＝背景グレー
+      const cutStroke = `stroke="${partStroke}" stroke-width="${sw * 1.3}"`;
+      if (SPLIT.axis === "y") {
+        const sy = SPLIT.pos == null ? d1 / 2 : SPLIT.pos;
+        // 上ピースの床（合わせ目=下辺は角を立てる）。底板なしは開口
+        if (w1 > 2 * WALL && sy - WALL > WALL)
+          e.push(`<path d="${rrPath(WALL, WALL, w1 - 2 * WALL, (sy - WALL) - WALL, ir, ir, 0, 0)}" fill="${openFillL}" stroke="${partStroke}" stroke-width="${sw * 1.1}"/>`);
+        // 下ピース（合わせ目=上辺は角を立てる）。底板なしは開口
+        if (w1 > 2 * WALL && (d1 - WALL) - (sy + WALL) > 0)
+          e.push(`<path d="${rrPath(WALL, sy + WALL, w1 - 2 * WALL, (d1 - WALL) - (sy + WALL), 0, 0, ir, ir)}" fill="${openFillR}" stroke="${partStroke}" stroke-width="${sw * 1.1}"/>`);
+        e.push(`<line x1="0" y1="${sy}" x2="${w1}" y2="${sy}" ${cutStroke}/>`);
+        if (!lb) e.push(txt(w1 * 0.5, sy / 2, "底板なし（外壁のみ）"));
+        if (!rb) e.push(txt(w1 * 0.5, (sy + d1) / 2, "底板なし（外壁のみ）"));
+      } else {
+        const sx = SPLIT.pos == null ? w1 / 2 : SPLIT.pos;
+        // 左ピースの床（合わせ目=右辺は角を立てる）。底板なしは開口
+        if (d1 > 2 * WALL && sx - WALL > WALL)
+          e.push(`<path d="${rrPath(WALL, WALL, (sx - WALL) - WALL, d1 - 2 * WALL, ir, 0, 0, ir)}" fill="${openFillL}" stroke="${partStroke}" stroke-width="${sw * 1.1}"/>`);
+        // 右ピース（合わせ目=左辺は角を立てる）。底板なしは開口
+        if (d1 > 2 * WALL && (w1 - WALL) - (sx + WALL) > 0)
+          e.push(`<path d="${rrPath(sx + WALL, WALL, (w1 - WALL) - (sx + WALL), d1 - 2 * WALL, 0, ir, ir, 0)}" fill="${openFillR}" stroke="${partStroke}" stroke-width="${sw * 1.1}"/>`);
+        e.push(`<line x1="${sx}" y1="0" x2="${sx}" y2="${d1}" ${cutStroke}/>`);
+        if (!lb) e.push(txt(sx / 2, d1 * 0.5, "底板なし（外壁のみ）"));
+        if (!rb) e.push(txt((sx + w1) / 2, d1 * 0.5, "底板なし（外壁のみ）"));
+      }
+      // 外壁の注記
+      e.push(line(WALL, d1 * 0.84, w1 * 0.14, d1 * 0.84));
+      e.push(txt(w1 * 0.14 + fs * 3.2, d1 * 0.84, "外壁 2mm"));
+
+      // 内窓（内窓ありのときのみ。切り欠き＝白抜き）
+      if (rw) {
+        e.push(`<rect x="${wx0}" y="${wy0}" width="${w2}" height="${d2}" rx="${r2}" ry="${r2}" fill="#ffffff" stroke="${partStroke}" stroke-width="${sw * 1.4}"/>`);
+        const cl = `stroke="#94a3b8" stroke-width="${sw}" stroke-dasharray="${M * 0.03} ${M * 0.012} ${M * 0.006} ${M * 0.012}"`;
+        e.push(`<line x1="${wcx}" y1="${wy0 - d2 * 0.12}" x2="${wcx}" y2="${wy0 + d2 + d2 * 0.12}" ${cl}/>`);
+        e.push(`<line x1="${wx0 - w2 * 0.12}" y1="${wcy}" x2="${wx0 + w2 + w2 * 0.12}" y2="${wcy}" ${cl}/>`);
+      }
+      // 丸穴（丸穴ありのときのみ）
+      if (lh)
+        e.push(`<circle cx="${x1}" cy="${y1}" r="${holeR}" fill="#ffffff" stroke="${partStroke}" stroke-width="${sw * 1.4}"/>`);
+
+      // --- 寸法注記 ---
+      dimH(0, w1, -padT * 0.55, 0, "W1");                         // W1
+      dimV(0, d1, -padL * 0.55, 0, "D1");                         // D1
+      if (lh) {
+        // X1（左端→丸穴中心、穴の下に表示）
+        const xdy = Math.min(d1 - M * 0.03, y1 + Math.max(holeR * 3.5, M * 0.07));
+        dimH(0, x1, xdy, y1, "X1");
+        // Y1（上端→丸穴中心、穴の右に表示）
+        const ydx = x1 + Math.max(holeR * 3.5, M * 0.07);
+        dimV(0, y1, ydx, x1, "Y1");
+        // Φ リーダー
+        const lx = x1 + holeR * 0.7, ly = y1 + holeR * 0.7;
+        e.push(line(lx, ly, x1 + M * 0.06, y1 + M * 0.06));
+        e.push(txt(x1 + M * 0.06 + fs * 1.6, y1 + M * 0.06 + fs * 0.2, `Φ${fmt(hd)}`));
+      }
+      if (rw) {
+        // W2（内窓上）
+        dimH(wx0, wx0 + w2, wy0 - Math.max(M * 0.05, fs * 1.4), wy0, "W2");
+        // D2（内窓左）
+        dimV(wy0, wy0 + d2, wx0 - Math.max(M * 0.05, fs * 1.4), wx0, "D2");
+        // X2（内窓右端→本体右端、部品の下に表示）
+        dimH(wx0 + w2, w1, d1 + padB * 0.5, d1, "X2");
+        // Y2（本体上端→内窓上端、部品の右に表示）
+        dimV(0, wy0, w1 + padR * 0.5, w1, "Y2");
+        // R2 リーダー（内窓 左下角）
+        e.push(line(wx0 + r2 * 0.3, wy0 + d2 - r2 * 0.3, wx0 + M * 0.05, wy0 + d2 - M * 0.05));
+        e.push(txt(wx0 + M * 0.05 + fs * 1.0, wy0 + d2 - M * 0.05, "R2"));
+      }
+      // R1 リーダー（外枠 左下角）
+      e.push(line(r1 * 0.3, d1 - r1 * 0.3, M * 0.06, d1 - M * 0.06));
+      e.push(txt(M * 0.06 + fs * 1.0, d1 - M * 0.06, "R1"));
+
+      const vb = `${-padL} ${-padT} ${w1 + padL + padR} ${d1 + padT + padB}`;
+      return `<svg viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="ar" markerUnits="userSpaceOnUse" markerWidth="${A}" markerHeight="${A}" refX="${A}" refY="${A / 2}" orient="auto-start-reverse">
+            <path d="M0,0 L${A},${A / 2} L0,${A} Z" fill="${dim}"/>
+          </marker>
+        </defs>
+        ${e.join("\n")}
+      </svg>`;
+    }
+
+    // ===== 横から見た図（X2側＝下から見た断面）=====
+    function buildSideView(v, ok) {
+      const w1 = Number.isFinite(v.w1) && v.w1 > 0 ? v.w1 : 320;
+      const hl = Number.isFinite(v.hl) && v.hl > 0 ? v.hl : 17; // 左ピース高さ
+      const hr = Number.isFinite(v.hr) && v.hr > 0 ? v.hr : 18; // 右ピース高さ
+      const hMax = Math.max(hl, hr);
+      const lb = v.lb !== 0, rb = v.rb !== 0;   // 底板の有無
+      const sx = SPLIT.pos == null ? w1 / 2 : SPLIT.pos;
+
+      const S = w1;
+      const fs = S / 24, sw = S / 320, A = S / 70;
+      const padL = fs * 3.6, padR = fs * 3.0, padT = fs * 2.2, padB = fs * 2.6;
+      const partStroke = ok ? "#0f172a" : "#dc2626";
+      const dim = "#475569";
+
+      const e = [];
+      const line = (x1, y1, x2, y2, opt = "") =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dim}" stroke-width="${sw}" ${opt}/>`;
+      const txt = (px, py, s, opt = "") =>
+        `<text x="${px}" y="${py}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" ` +
+        `style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600" ${opt}>${s}</text>`;
+      const dimH = (x1, x2, dy, featY, label) => {
+        e.push(line(x1, featY, x1, dy)); e.push(line(x2, featY, x2, dy));
+        e.push(line(x1, dy, x2, dy, `marker-start="url(#ars)" marker-end="url(#ars)"`));
+        e.push(txt((x1 + x2) / 2, dy - fs * 0.6, label));
+      };
+      const dimV = (y1, y2, dx, featX, label) => {
+        e.push(line(featX, y1, dx, y1)); e.push(line(featX, y2, dx, y2));
+        e.push(line(dx, y1, dx, y2, `marker-start="url(#ars)" marker-end="url(#ars)"`));
+        e.push(`<text x="${dx - fs * 0.6}" y="${(y1 + y2) / 2}" font-size="${fs}" fill="${dim}" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 ${dx - fs * 0.6} ${(y1 + y2) / 2})" style="paint-order:stroke;stroke:#f8fafc;stroke-width:${fs * 0.35};stroke-linejoin:round;font-weight:600">${label}</text>`);
+      };
+
+      // 断面の材料（外壁=縦バー / 底板=下の横バー）。底（y=hMax）で揃え、高さ違いは上が段差
+      const blue = `fill="#e0f2fe" stroke="${partStroke}" stroke-width="${sw * 1.3}"`;
+      const bar = (x, w, y, hh) => { if (w > 0 && hh > 0) e.push(`<rect x="${x}" y="${y}" width="${w}" height="${hh}" ${blue}/>`); };
+      const tL = hMax - hl, tR = hMax - hr;  // 各ピースの天端(y)
+      bar(0, WALL, tL, hl);                 // 左外壁
+      bar(sx - WALL, WALL, tL, hl);         // 中央左壁
+      bar(sx, WALL, tR, hr);                // 中央右壁
+      bar(w1 - WALL, WALL, tR, hr);         // 右外壁
+      if (lb) bar(WALL, (sx - WALL) - WALL, hMax - WALL, WALL);            // 左ピース底板
+      if (rb) bar(sx + WALL, (w1 - WALL) - (sx + WALL), hMax - WALL, WALL); // 右ピース底板
+      // 分割（切断）位置
+      e.push(`<line x1="${sx}" y1="${Math.min(tL, tR)}" x2="${sx}" y2="${hMax}" stroke="${partStroke}" stroke-width="${sw * 1.2}"/>`);
+      // 底板なしの注記
+      if (!lb && sx - 2 * WALL > 0) e.push(txt(sx / 2, tL + hl * 0.5, "底板なし"));
+      if (!rb && (w1 - 2 * WALL) - (sx + WALL) > 0) e.push(txt((sx + w1) / 2, tR + hr * 0.5, "底板なし"));
+
+      // 寸法
+      dimH(0, w1, -padT * 0.5, 0, "W1");
+      dimV(tL, hMax, -padL * 0.5, 0, "HL");        // 左ピース高さ
+      dimV(tR, hMax, w1 + padR * 0.5, w1, "HR");   // 右ピース高さ
+
+      const vb = `${-padL} ${-padT} ${w1 + padL + padR} ${hMax + padT + padB}`;
+      return `<svg viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="ars" markerUnits="userSpaceOnUse" markerWidth="${A}" markerHeight="${A}" refX="${A}" refY="${A / 2}" orient="auto-start-reverse">
+            <path d="M0,0 L${A},${A / 2} L0,${A} Z" fill="${dim}"/>
+          </marker>
+        </defs>
+        ${e.join("\n")}
+      </svg>`;
+    }
+
+    // ===== 出力フォーマット =====
+    // 区切り記号(/ :)と衝突しないようタイトルは全角化＆改行除去
+    function sanitizeTitle(s) {
+      return String(s || "").replace(/[\r\n]+/g, " ").replace(/\//g, "／").replace(/:/g, "：").trim();
+    }
+    // 丸穴/内窓が無い側は該当数値を出力しない（穴/窓の有無は項目の有無で判別可能）
+    function activeFields(v) {
+      return FIELDS.filter((f) =>
+        !(v.lh !== 1 && HOLE_FIELDS.includes(f.id)) &&
+        !(v.rw !== 1 && WINDOW_FIELDS.includes(f.id))
+      );
+    }
+    function makeOrderCode(v) {
+      const parts = [];
+      const t = sanitizeTitle(v.title);
+      if (t) parts.push(`機種:${t}`);
+      for (const f of activeFields(v)) parts.push(`${f.key}:${fmt(v[f.id])}`);
+      parts.push(`LB:${v.lb === 0 ? 0 : 1}`);
+      parts.push(`RB:${v.rb === 0 ? 0 : 1}`);
+      return parts.join(" / ");
+    }
+    function makeScad(v) {
+      const parts = activeFields(v).map((f) => `${f.key.toLowerCase()}=${fmt(v[f.id])};`);
+      parts.push(`lb=${v.lb === 0 ? 0 : 1};`);
+      parts.push(`rb=${v.rb === 0 ? 0 : 1};`);
+      const t = sanitizeTitle(v.title);
+      return (t ? `// ${t}\n` : "") + parts.join(" ");
+    }
+
+    // ===== 画面更新 =====
+    const $ = (id) => document.getElementById(id);
+
+    function updateAll() {
+      const v = readValues();
+      const res = validate(v);
+
+      // 丸穴/内窓が無いときは該当入力を無効化（グレーアウト）
+      for (const id of HOLE_FIELDS) {
+        $(id).disabled = v.lh !== 1;
+        $("wrap_" + id).classList.toggle("opacity-40", v.lh !== 1);
+      }
+      for (const id of WINDOW_FIELDS) {
+        $(id).disabled = v.rw !== 1;
+        $("wrap_" + id).classList.toggle("opacity-40", v.rw !== 1);
+      }
+
+      // インラインエラー表示（機種名＋各寸法）
+      const errFields = [{ id: "title", key: "機種名" }, ...FIELDS];
+      for (const f of errFields) {
+        const wrap = $("wrap_" + f.id);
+        const errEl = $("err_" + f.id);
+        const msgs = res.errors[f.id];
+        if (msgs && msgs.length) {
+          wrap.classList.add("field-error");
+          errEl.textContent = msgs.join(" / ");
+          errEl.classList.remove("hidden");
+        } else {
+          wrap.classList.remove("field-error");
+          errEl.textContent = "";
+          errEl.classList.add("hidden");
+        }
+      }
+
+      // エラー一覧
+      const errorList = $("errorList");
+      const allMsgs = [];
+      for (const f of errFields) {
+        if (res.errors[f.id]) for (const m of res.errors[f.id]) allMsgs.push(`${f.key}：${m}`);
+      }
+      if (allMsgs.length) {
+        errorList.innerHTML = allMsgs.map((m) => `<li>• ${m}</li>`).join("");
+        errorList.classList.remove("hidden");
+      } else {
+        errorList.classList.add("hidden");
+        errorList.innerHTML = "";
+      }
+
+      // 注文コード
+      const codeEl = $("orderCode");
+      const copyBtn = $("copyCode");
+      const badge = $("codeBadge");
+      if (res.ok) {
+        codeEl.value = makeOrderCode(v);
+        copyBtn.disabled = false;
+        badge.textContent = "生成OK";
+        badge.className = "text-xs font-semibold px-2 py-1 rounded-full bg-green-100 text-green-700";
+      } else {
+        codeEl.value = "";
+        copyBtn.disabled = true;
+        badge.textContent = `エラー ${allMsgs.length}件`;
+        badge.className = "text-xs font-semibold px-2 py-1 rounded-full bg-red-100 text-red-700";
+      }
+
+      // 図面
+      $("drawing").innerHTML = buildDrawing(v, res.ok);
+      $("drawingSide").innerHTML = buildSideView(v, res.ok);
+      const ss = $("shapeStatus");
+      if (res.ok) {
+        ss.textContent = "OK";
+        ss.className = "text-xs font-semibold px-2 py-1 rounded-full bg-green-100 text-green-700";
+      } else {
+        ss.textContent = "要修正";
+        ss.className = "text-xs font-semibold px-2 py-1 rounded-full bg-red-100 text-red-700";
+      }
+    }
+
+    // ===== デコード =====
+    function decode() {
+      const raw = $("decodeInput").value;
+      const msg = $("decodeMsg");
+
+      // 機種名を先に抽出し、数値解析の対象からは除外（タイトル中の英字が H 等に誤マッチしないように）
+      const tm = raw.match(/機種\s*[:：]\s*([^/]*)/);
+      $("title").value = tm ? tm[1].trim() : "";
+      const rawNum = tm ? raw.replace(tm[0], " ") : raw;
+
+      // 底板の有無は LB/RB（無い旧形式は底板ありとみなす）。穴/窓の有無は項目の有無で判定。
+      const lbm = rawNum.match(/LB\s*[:=]?\s*([01])/i);
+      const rbm = rawNum.match(/RB\s*[:=]?\s*([01])/i);
+      const leftBottom = lbm ? lbm[1] === "1" : true;
+      const rightBottom = rbm ? rbm[1] === "1" : true;
+      const leftHole = leftBottom && /X1\s*[:=]?\s*-?\d/i.test(rawNum);
+      const rightWindow = rightBottom && /W2\s*[:=]?\s*-?\d/i.test(rawNum);
+      $("lb").value = !leftBottom ? "nobottom" : (leftHole ? "full" : "nohole");
+      $("rb").value = !rightBottom ? "nobottom" : (rightWindow ? "full" : "nowindow");
+
+      let found = 0;
+      const missing = [];
+      for (const f of FIELDS) {
+        if (!rightWindow && WINDOW_FIELDS.includes(f.id)) continue; // 内窓なしは読まない
+        if (!leftHole && HOLE_FIELDS.includes(f.id)) continue;      // 丸穴なしは読まない
+        // 区切りや記号(: =)に寛容にパース
+        const re = new RegExp(f.key + "\\s*[:=]?\\s*(-?\\d+(?:\\.\\d+)?)", "i");
+        const m = rawNum.match(re);
+        if (m) { $(f.id).value = m[1]; found++; }
+        else missing.push(f.key);
+      }
+      updateAll();
+      const v = readValues();
+      const res = validate(v);
+
+      if (found === 0) {
+        msg.textContent = "注文コードを認識できませんでした。形式を確認してください。";
+        msg.className = "text-xs text-red-600";
+        $("scadCode").value = "";
+        return;
+      }
+      $("scadCode").value = makeScad(v);
+
+      if (missing.length) {
+        msg.textContent = `読み込み完了（${found}項目）。未検出: ${missing.join(", ")}`;
+        msg.className = "text-xs text-amber-600";
+      } else if (!res.ok) {
+        msg.textContent = "全項目を読み込みましたが、寸法にエラーがあります（上の入力欄を確認）。";
+        msg.className = "text-xs text-amber-600";
+      } else {
+        msg.textContent = "読み込み完了。寸法は正常です。";
+        msg.className = "text-xs text-green-600";
+      }
+    }
+
+    // ===== コピー =====
+    async function copyText(text, btn, okLabel) {
+      const orig = btn.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+      btn.textContent = okLabel;
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    }
+
+    // ===== 初期化 =====
+    function init() {
+      $("minWallLabel").textContent = String(MIN_WALL);
+
+      const form = $("form");
+      form.innerHTML = FIELDS.map((f) => `
+        <div id="wrap_${f.id}">
+          <label for="${f.id}" class="block text-sm font-medium text-slate-700 mb-1">${f.label} <span class="text-slate-400 text-xs">(mm)</span></label>
+          <input id="${f.id}" type="number" inputmode="decimal" step="0.5" min="0" value="${f.def}"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <p id="err_${f.id}" class="hidden text-xs text-red-600 mt-1"></p>
+        </div>`).join("");
+
+      for (const f of FIELDS) {
+        $(f.id).addEventListener("input", updateAll);
+      }
+      $("title").addEventListener("input", updateAll);
+      $("lb").addEventListener("change", updateAll);
+      $("rb").addEventListener("change", updateAll);
+      $("copyCode").addEventListener("click", () => copyText($("orderCode").value, $("copyCode"), "コピーしました！"));
+      $("copyScad").addEventListener("click", () => copyText($("scadCode").value, $("copyScad"), "コピーしました！"));
+      $("decodeBtn").addEventListener("click", decode);
+
+      updateAll();
+    }
+
+    document.addEventListener("DOMContentLoaded", init);
+  })();
+  </script>
+</body>
+</html>
