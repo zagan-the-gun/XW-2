@@ -198,7 +198,7 @@
     // 中空アイストレー（任意追加）の入力項目。トグルON時のみ使用・出力する
     const ICE_FIELDS = [
       { id: "itd", key: "ITD", label: "ITD：奥行き（奥〜手前の外壁間・実測）",  def: 200 },
-      { id: "itl", key: "ITL", label: "ITL：つば幅（左）",   def: 12 },
+      { id: "itl", key: "ITL", label: "ITL：つば幅（左）",   def: 12, allowZero: true }, // 0＝左つばなし
       { id: "itb", key: "ITB", label: "ITB：つば幅（奥）",   def: 12 },
       { id: "itf", key: "ITF", label: "ITF：つば幅（手前）", def: 12 },
       { id: "itr", key: "ITR", label: "ITR：本体の角R（外壁の外側）", def: 8 },
@@ -415,11 +415,13 @@
         for (const f of ICE_FIELDS) {
           const val = v[f.id];
           if (!Number.isFinite(val)) push(f.id, "数値を入力してください");
-          else if (val <= 0) push(f.id, "0より大きい値を入力してください");
+          else if (f.allowZero ? val < 0 : val <= 0) {
+            push(f.id, f.allowZero ? "0以上の値を入力してください" : "0より大きい値を入力してください");
+          }
         }
         const { itl, itd, itr } = v;
-        // 左つば＋左外壁(2mm)＋中央外壁(2mm) が左ピース幅に収まること
-        if (Number.isFinite(itl) && itl > 0 && sx > 0 && itl + 2 * WALL + MIN_WALL > sx) {
+        // 左つば＋左外壁(2mm)＋中央外壁(2mm) が左ピース幅に収まること（ITL=0＝左つばなしも可）
+        if (Number.isFinite(itl) && itl >= 0 && sx > 0 && itl + 2 * WALL + MIN_WALL > sx) {
           push("itl", `左つばが大きすぎます（左ピース幅 ${fmt(sx)}mm に収まりません）`);
         }
         // ITD（奥外壁～手前外壁の外面間）に、外壁2枚の内側のメッシュ部が確保できること
@@ -655,7 +657,7 @@
       const ID = Number.isFinite(v.itd) && v.itd > 0 ? v.itd : 200; // ITD＝奥外壁～手前外壁（外面間）の距離
       const itb = Number.isFinite(v.itb) && v.itb > 0 ? v.itb : 12;
       const itf = Number.isFinite(v.itf) && v.itf > 0 ? v.itf : 12;
-      const itl = Number.isFinite(v.itl) && v.itl > 0 ? v.itl : 12;
+      const itl = Number.isFinite(v.itl) && v.itl >= 0 ? v.itl : 12; // 0＝左つばなし
       const itr = Number.isFinite(v.itr) && v.itr > 0 ? v.itr : 0; // 本体（下に入り込む）角R
       const FD = itb + ID + itf; // つば外周までの全奥行き（＝奥つば + ITD + 手前つば）
       const PITCH = 12; // 表示用の固定格子ピッチ
@@ -723,7 +725,7 @@
       dimV(0, itb, LW + padR * 0.5, LW, "ITB");          // 奥つば（右側）
       dimV(itb, FD - itf, LW + padR * 0.5, LW, "ITD");   // 奥外壁～手前外壁（外面間・右側）
       dimV(FD - itf, FD, LW + padR * 0.5, LW, "ITF");    // 手前つば（右側）
-      dimH(0, itl, FD + padB * 0.5, FD, "ITL");          // 左つば
+      if (itl > 0) dimH(0, itl, FD + padB * 0.5, FD, "ITL"); // 左つば（0のときは寸法線を省略）
       // R1 リーダー（つば外周 左上角）
       if (r1 > 0) {
         e.push(line(r1 * 0.3, r1 * 0.3, M * 0.05, M * 0.05));
